@@ -61,7 +61,8 @@ IntelliJ IDEA에서 데모 애플리케이션(`teams-demo-app`)을 열었을 때
 
 | 환경변수 | 필수 여부 | 기본값 | 설명 |
 | :--- | :---: | :--- | :--- |
-| `TEAMS_WEBHOOK_URL` | 선택 | *(빈 문자열)* | 비워두면 로컬 Dry-Run 모드로 동작. 실제 발송 시 Teams Workflows Webhook URL 입력 |
+| `TEAMS_WEBHOOK_URL` | 선택 | *(빈 문자열)* | **1번 웹훅(Adaptive Card용)**. 비워두면 로컬 Dry-Run 모드로 동작 |
+| `TEAMS_MESSAGE_WEBHOOK_URL` | 선택 | *(빈 문자열)* | **2번 웹훅(일반/HTML 메시지 전용)**. `{"message": "..."}` 수신 워크플로 URL |
 | `PORT` | 선택 | `8080` | 서버 실행 포트 (`8080` 포트 충돌 시 `8081` 등으로 변경) |
 | `APP_BASE_URL` | 선택 | `http://localhost:8080` | 카드 내 `HMAC-SHA256` 서명 버튼이 가리킬 베이스 도메인 (ngrok 등 외부 터널 사용 시 변경) |
 | `TEAMS_LINK_SECRET` | 선택 | `dev-teams-notify-hmac-secret-key-change-in-prod` | 서명 링크 생성·검증 비밀키 (직접 지정 시 **최소 16바이트 이상** 필수) |
@@ -71,7 +72,7 @@ IntelliJ IDEA에서 데모 애플리케이션(`teams-demo-app`)을 열었을 때
 **IntelliJ `Environment variables` 한 줄 입력 예시** (세미콜론 `;` 구분):
 
 ```text
-PORT=8080;APP_BASE_URL=http://localhost:8080;TEAMS_WEBHOOK_URL=https://defaultxxxx.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/...
+PORT=8080;APP_BASE_URL=http://localhost:8080;TEAMS_WEBHOOK_URL=https://defaultxxxx.environment.api.powerplatform.com:443/.../card-flow...;TEAMS_MESSAGE_WEBHOOK_URL=https://defaultxxxx.environment.api.powerplatform.com:443/.../msg-flow...
 ```
 
 4. **Apply → OK** 저장 후 상단 초록색 **`▶` (Run)** 또는 **벌레 아이콘 (Debug)**을 눌러 기동합니다.
@@ -82,9 +83,9 @@ PORT=8080;APP_BASE_URL=http://localhost:8080;TEAMS_WEBHOOK_URL=https://defaultxx
 
 콘솔에 `Started TeamsDemoApplication` 로그가 출력되면 브라우저에서 아래 주소로 접속합니다.
 
-- **빌링 이벤트 발송 시뮬레이터 & 서명 링크 4단계 검증 콘솔**: `http://localhost:8080/ops` (또는 `http://localhost:8080/`)
-- **6종 Teams 알림 포맷(Adaptive / HTML / Activity Feed / Urgent / Receipt / Hero) 비교 화면**: `http://localhost:8080/ops/formats`
-- **REST API 단독 테스트**: [`teams-notify/postman/`](../postman/teams-notify-local.postman_collection.json) 컬렉션을 Postman에 Import하여 19개 시나리오 실행 ([상세 안내](../README.md#4-postman-컬렉션--rest-api-호출-예시))
+- **빌링 이벤트 시뮬레이터 · Adaptive Card 6종 스타일 쇼케이스 · 서명 링크 4단계 검증 콘솔**: `http://localhost:8080/ops` (또는 `http://localhost:8080/`)
+- **6종 Teams 알림 포맷 비교 & 2번 HTML 메시지 웹훅 발송 테스트**: `http://localhost:8080/ops/formats`
+- **REST API 단독 테스트**: [`teams-notify/postman/`](../postman/teams-notify-local.postman_collection.json) 컬렉션을 Postman에 Import하여 19개 시나리오 실행 ([상세 안내](../README.md#6-데모-rest-api-목록--postman-자동-검증))
 
 ---
 
@@ -95,5 +96,6 @@ PORT=8080;APP_BASE_URL=http://localhost:8080;TEAMS_WEBHOOK_URL=https://defaultxx
   2. 상단 메뉴 **Build → Rebuild Project** 실행
 - **`Web server failed to start. Port 8080 was already in use.` 오류가 발생하는 경우**
   - **Edit Configurations... → Environment variables**에 `PORT=8081`과 `APP_BASE_URL=http://localhost:8081`을 함께 지정하고 재실행합니다.
-- **`linkSecret` 길이 검증 예외(`IllegalArgumentException`)가 발생하는 경우**
-  - `TEAMS_LINK_SECRET` 환경변수를 지정할 때는 보안 규칙상 UTF-8 기준 **최소 16바이트 이상**의 문자열을 입력해야 합니다.
+- **`linkSecret` 길이 또는 웹훅 URL 검증 예외(`IllegalArgumentException`)가 발생하는 경우**
+  - `TEAMS_LINK_SECRET` 환경변수는 UTF-8 기준 **최소 16바이트 이상**이어야 합니다.
+  - `TEAMS_WEBHOOK_URL`, `TEAMS_MESSAGE_WEBHOOK_URL`, `APP_BASE_URL`은 반드시 유효한 `http://` 또는 `https://` 주소여야 합니다.

@@ -1,5 +1,7 @@
 package com.example.teams.autoconfigure;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -10,7 +12,9 @@ import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -72,5 +76,64 @@ class LibraryArchitectureRulesTest {
         assertThat(Files.exists(metadataJson))
                 .as("IDE 자동완성 지원을 위한 spring-configuration-metadata.json 파일이 존재해야 합니다.")
                 .isTrue();
+    }
+
+    @Test
+    void configurationMetadataMatchesTeamsPropertiesOneToOne() throws IOException {
+        Set<String> propertyNames = new TreeSet<>();
+        Method[] methods = TeamsProperties.class.getDeclaredMethods();
+        for (Method method : methods) {
+            if (method.getParameterCount() != 0) {
+                continue;
+            }
+            String name = method.getName();
+            String propertySuffix = null;
+            if (name.startsWith("get") && name.length() > 3) {
+                propertySuffix = name.substring(3);
+            } else if (name.startsWith("is") && name.length() > 2 && method.getReturnType() == boolean.class) {
+                propertySuffix = name.substring(2);
+            }
+            if (propertySuffix == null) {
+                continue;
+            }
+            String setterName = "set" + propertySuffix;
+            boolean hasSetter = false;
+            for (Method candidate : methods) {
+                if (candidate.getName().equals(setterName) && candidate.getParameterCount() == 1) {
+                    hasSetter = true;
+                    break;
+                }
+            }
+            if (hasSetter) {
+                propertyNames.add("teams." + toKebabCase(propertySuffix));
+            }
+        }
+
+        Path metadataJson = Path.of("src/main/resources/META-INF/spring-configuration-metadata.json");
+        JsonNode root = new ObjectMapper().readTree(Files.readString(metadataJson));
+        Set<String> metadataNames = new TreeSet<>();
+        for (JsonNode prop : root.path("properties")) {
+            metadataNames.add(prop.path("name").asText());
+        }
+
+        assertThat(metadataNames)
+                .as("TeamsProperties 바인딩 프로퍼티와 spring-configuration-metadata.json 항목이 1:1로 일치해야 합니다.")
+                .isEqualTo(propertyNames);
+    }
+
+    private static String toKebabCase(String pascalOrCamel) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < pascalOrCamel.length(); i++) {
+            char ch = pascalOrCamel.charAt(i);
+            if (Character.isUpperCase(ch)) {
+                if (i > 0) {
+                    sb.append('-');
+                }
+                sb.append(Character.toLowerCase(ch));
+            } else {
+                sb.append(ch);
+            }
+        }
+        return sb.toString().toLowerCase(Locale.ROOT);
     }
 }

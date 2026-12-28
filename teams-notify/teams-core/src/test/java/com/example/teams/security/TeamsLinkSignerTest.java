@@ -147,6 +147,67 @@ class TeamsLinkSignerTest {
         assertThat(notifier.verifySignedQueryMap("DEP-777", parseQueryParams(receipt.signedEntryUrl())).isVerified()).isTrue();
     }
 
+    @Test
+    void escapesCanonicalDelimitersToPreventCollisionAttack() {
+        long iat = fixedNow.getEpochSecond();
+        long exp = iat + 1800;
+
+        String forgedUrl = signer.signCustomUrl("https://ops.example.com/items", "ORD-1|msteams", "ALERT", "view", iat, exp);
+        Map<String, String> forgedParams = parseQueryParams(forgedUrl);
+
+        // 구분자 주입이 포함된 원문이라도 자기 자신에 대해서는 검증 가능
+        assertThat(signer.verifyQueryMap("ORD-1|msteams", forgedParams).isVerified()).isTrue();
+
+        // 다른 필드 경계로 쪼개서 제출하면 서명 불일치로 차단되어야 함
+        LinkVerificationResult collisionAttempt = signer.verify(
+                "ORD-1",
+                "msteams",
+                "ALERT",
+                "view",
+                iat,
+                exp,
+                forgedParams.get("sig")
+        );
+        assertThat(collisionAttempt.status()).isEqualTo(LinkVerificationStatus.INVALID_SIGNATURE);
+        assertThat(collisionAttempt.isVerified()).isFalse();
+
+        // 파이프 포함 문자열을 이스케이프하여 경계를 분리
+        assertThat(TeamsLinkSigner.escapeCanonicalField("A|B%C\r\n")).isEqualTo("A%7CB%25C%0D%0A");
+    }
+
+    @Test
+    void signCustomUrlPreservesFragmentAfterQueryParams() {
+        String signed = signer.signCustomUrl(
+                "https://portal.other-service.io/orders/99?tab=detail#history",
+                "ORD-99",
+                "ORDER_ALERT",
+                "view"
+        );
+        assertThat(signed).endsWith("#history");
+        assertThat(signed).contains("?tab=detail&src=msteams&");
+
+        Map<String, String> params = parseQueryParams(signed);
+        assertThat(signer.verifyQueryMap("ORD-99", params).isVerified()).isTrue();
+    }
+
+    @Test
+    void rejectsReversedTimestampsAndBlankResourceId() {
+        long iat = fixedNow.getEpochSecond();
+        assertThatThrownBy(() -> signer.createSignedEntryUrl("ITEM-1", "ALERT", "view", iat, iat - 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("expEpochSec");
+        assertThatThrownBy(() -> signer.createSignedEntryUrl("   ", "ALERT", "view"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("resourceId");
+
+        // 검증 시에도 비양수/역전 타임스탬프는 INVALID_SIGNATURE 처리
+        String canonical = signer.buildCanonicalPayload("ITEM-1", TeamsLinkSigner.EXPECTED_SOURCE, "ALERT", "view", 0, 100);
+        String validSigForZeroIat = signer.computeHmacBase64Url(canonical);
+        LinkVerificationResult result = signer.verify(
+                "ITEM-1", TeamsLinkSigner.EXPECTED_SOURCE, "ALERT", "view", 0L, 100L, validSigForZeroIat);
+        assertThat(result.status()).isEqualTo(LinkVerificationStatus.INVALID_SIGNATURE);
+    }
+
     private static Map<String, String> parseQueryParams(String rawUrl) {
         URI uri = URI.create(rawUrl);
         Map<String, String> map = new LinkedHashMap<>();

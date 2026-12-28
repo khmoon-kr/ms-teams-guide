@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -26,7 +27,8 @@ import java.util.Objects;
  */
 public class TeamsCardFactory {
 
-    private static final DateTimeFormatter DEFAULT_TS_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z");
+    private static final DateTimeFormatter DEFAULT_TS_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z", Locale.ENGLISH);
 
     /**
      * 조립이 완료된 Adaptive Card 웹훅 봉투와 서명 링크 요약을 담는 불변 레코드입니다.
@@ -189,7 +191,7 @@ public class TeamsCardFactory {
      * @return 예: {@code "₩128,000"}
      */
     public static String formatCurrencyKrw(long amount) {
-        return String.format("₩%,d", amount);
+        return String.format(Locale.KOREA, "₩%,d", amount);
     }
 
     Map<String, Object> toAdaptiveCardMap(AdaptiveCardSpec spec) {

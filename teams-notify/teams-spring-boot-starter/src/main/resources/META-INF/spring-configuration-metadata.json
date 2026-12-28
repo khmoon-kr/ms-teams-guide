@@ -9,6 +9,13 @@
   ],
   "properties": [
     {
+      "name": "teams.enabled",
+      "type": "java.lang.Boolean",
+      "sourceType": "com.example.teams.autoconfigure.TeamsProperties",
+      "defaultValue": true,
+      "description": "MS Teams 알림 라이브러리 자동 구성 활성화 여부. false로 설정하면 TeamsNotifier 및 하위 빈이 등록되지 않습니다."
+    },
+    {
       "name": "teams.webhook-url",
       "type": "java.lang.String",
       "sourceType": "com.example.teams.autoconfigure.TeamsProperties",

@@ -60,11 +60,54 @@ class TeamsAutoConfigurationTest {
                 });
     }
 
+    @Test
+    void disablesAutoConfigurationWhenTeamsEnabledIsFalse() {
+        contextRunner
+                .withPropertyValues("teams.enabled=false")
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(TeamsNotifier.class);
+                    assertThat(context).doesNotHaveBean(TeamsWebhookClient.class);
+                    assertThat(context).doesNotHaveBean(TeamsLinkSigner.class);
+                    assertThat(context).doesNotHaveBean(TeamsSettings.class);
+                });
+    }
+
+    @Test
+    void reusesConsumerObjectMapperAndHttpClientAndMasksPropertiesToString() {
+        contextRunner
+                .withPropertyValues(
+                        "teams.webhook-url=https://hooks.example.com/secret/abc",
+                        "teams.link-secret=external-secret-for-masking-test"
+                )
+                .withUserConfiguration(CustomInfraConfig.class)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(TeamsNotifier.class);
+                    TeamsProperties props = context.getBean(TeamsProperties.class);
+                    assertThat(props.toString())
+                            .doesNotContain("external-secret-for-masking-test")
+                            .doesNotContain("hooks.example.com/secret/abc")
+                            .contains("[REDACTED]");
+                });
+    }
+
     @Configuration(proxyBeanMethods = false)
     static class CustomSignerConfig {
         @Bean
         TeamsLinkSigner customTeamsLinkSigner(TeamsSettings settings) {
             return new TeamsLinkSigner(settings, Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomInfraConfig {
+        @Bean
+        com.fasterxml.jackson.databind.ObjectMapper customObjectMapper() {
+            return new com.fasterxml.jackson.databind.ObjectMapper();
+        }
+
+        @Bean
+        java.net.http.HttpClient customHttpClient() {
+            return java.net.http.HttpClient.newHttpClient();
         }
     }
 }

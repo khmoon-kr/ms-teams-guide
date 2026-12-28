@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -30,6 +31,7 @@ import java.time.Duration;
  * @see TeamsNotifier
  */
 @AutoConfiguration
+@ConditionalOnProperty(prefix = "teams", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(TeamsProperties.class)
 public class TeamsAutoConfiguration {
 

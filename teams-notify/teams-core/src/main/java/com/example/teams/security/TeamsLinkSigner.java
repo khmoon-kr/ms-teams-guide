@@ -111,6 +111,9 @@ public class TeamsLinkSigner {
             long expEpochSec
     ) {
         Objects.requireNonNull(resourceId, "resourceId must not be null");
+        if (resourceId.isBlank()) {
+            throw new IllegalArgumentException("resourceId must not be blank");
+        }
         String base = settings.getBaseUrl().replaceAll("/+$", "");
         String pathTemplate = settings.getEntryPathTemplate().startsWith("/")
                 ? settings.getEntryPathTemplate()
@@ -125,12 +128,13 @@ public class TeamsLinkSigner {
 
     /**
      * 기본 경로 템플릿과 무관한 임의의 대상 URL에 Teams 유입 검증용 서명 쿼리 파라미터를 덧붙입니다.
-     * 이미 쿼리 스트링({@code ?key=val})이 포함된 URL이면 자동으로 {@code &}로 연결합니다.
+     * 이미 쿼리 스트링({@code ?key=val})이 포함된 URL이면 자동으로 {@code &}로 연결하며,
+     * {@code #fragment}가 포함된 경우 프래그먼트를 유지한 채 그 앞에 서명 파라미터를 부착합니다.
      *
      * @param targetUrl  서명을 부착할 대상 웹 URL (예: {@code "https://admin.example.com/approvals/77?tab=summary"})
-     * @param resourceId 검증 시 대조할 대상 리소스 식별자 ({@code null} 불가)
-     * @param cardType   알림·카드 유형 식별자
-     * @param action     의도 액션 식별자
+     * @param resourceId 검증 시 대조할 대상 리소스 식별자 ({@code null} 및 공백 불가)
+     * @param cardType   알림·카드 유형 식별자 (공백 시 {@code "NOTIFICATION"})
+     * @param action     의도 액션 식별자 (공백 시 {@code "view"})
      * @return 서명 파라미터가 추가된 전체 URL
      */
     public String signCustomUrl(String targetUrl, String resourceId, String cardType, String action) {
@@ -142,13 +146,14 @@ public class TeamsLinkSigner {
     /**
      * 발급·만료 시각을 직접 지정하여 임의의 대상 URL에 서명 파라미터를 덧붙입니다.
      *
-     * @param targetUrl   서명을 부착할 대상 웹 URL ({@code null} 불가)
-     * @param resourceId  대상 리소스 식별자 ({@code null} 불가)
-     * @param cardType    알림·카드 유형 식별자
-     * @param action      의도 액션 식별자
+     * @param targetUrl   서명을 부착할 대상 웹 URL ({@code null} 및 공백 불가)
+     * @param resourceId  대상 리소스 식별자 ({@code null} 및 공백 불가)
+     * @param cardType    알림·카드 유형 식별자 (공백 시 {@code "NOTIFICATION"})
+     * @param action      의도 액션 식별자 (공백 시 {@code "view"})
      * @param iatEpochSec 발급 시각 (UTC Epoch Seconds)
-     * @param expEpochSec 만료 시각 (UTC Epoch Seconds)
+     * @param expEpochSec 만료 시각 (UTC Epoch Seconds, {@code iatEpochSec} 이상 필수)
      * @return 서명 파라미터가 추가된 전체 URL
+     * @throws IllegalArgumentException {@code targetUrl}/{@code resourceId}가 공백이거나 {@code expEpochSec < iatEpochSec}인 경우
      */
     public String signCustomUrl(
             String targetUrl,
@@ -160,17 +165,35 @@ public class TeamsLinkSigner {
     ) {
         Objects.requireNonNull(targetUrl, "targetUrl must not be null");
         Objects.requireNonNull(resourceId, "resourceId must not be null");
-        String canonical = buildCanonicalPayload(resourceId, EXPECTED_SOURCE, cardType, action, iatEpochSec, expEpochSec);
-        String sig = computeHmacBase64Url(canonical);
-        char separator = targetUrl.contains("?") ? '&' : '?';
+        if (targetUrl.isBlank()) {
+            throw new IllegalArgumentException("targetUrl must not be blank");
+        }
+        if (resourceId.isBlank()) {
+            throw new IllegalArgumentException("resourceId must not be blank");
+        }
+        if (expEpochSec < iatEpochSec) {
+            throw new IllegalArgumentException("expEpochSec must be greater than or equal to iatEpochSec");
+        }
 
-        return targetUrl + separator
+        String normalizedCardType = isBlank(cardType) ? "NOTIFICATION" : cardType;
+        String normalizedAction = isBlank(action) ? "view" : action;
+        String canonical = buildCanonicalPayload(
+                resourceId, EXPECTED_SOURCE, normalizedCardType, normalizedAction, iatEpochSec, expEpochSec);
+        String sig = computeHmacBase64Url(canonical);
+
+        int fragmentIdx = targetUrl.indexOf('#');
+        String basePart = fragmentIdx >= 0 ? targetUrl.substring(0, fragmentIdx) : targetUrl;
+        String fragmentPart = fragmentIdx >= 0 ? targetUrl.substring(fragmentIdx) : "";
+        char separator = basePart.contains("?") ? '&' : '?';
+
+        return basePart + separator
                 + "src=" + urlEncode(EXPECTED_SOURCE)
-                + "&cardType=" + urlEncode(cardType)
-                + "&action=" + urlEncode(action)
+                + "&cardType=" + urlEncode(normalizedCardType)
+                + "&action=" + urlEncode(normalizedAction)
                 + "&iat=" + iatEpochSec
                 + "&exp=" + expEpochSec
-                + "&sig=" + urlEncode(sig);
+                + "&sig=" + urlEncode(sig)
+                + fragmentPart;
     }
 
     /**
@@ -292,6 +315,19 @@ public class TeamsLinkSigner {
             );
         }
 
+        if (iat <= 0 || exp <= 0 || exp < iat) {
+            return new LinkVerificationResult(
+                    LinkVerificationStatus.INVALID_SIGNATURE,
+                    "타임스탬프(iat, exp) 범위가 유효하지 않습니다.",
+                    src,
+                    cardType,
+                    action,
+                    Instant.ofEpochSecond(iat),
+                    Instant.ofEpochSecond(exp),
+                    canonical
+            );
+        }
+
         long nowEpoch = Instant.now(clock).getEpochSecond();
         if (nowEpoch > exp) {
             return new LinkVerificationResult(
@@ -319,7 +355,25 @@ public class TeamsLinkSigner {
     }
 
     String buildCanonicalPayload(String resourceId, String src, String cardType, String action, long iat, long exp) {
-        return String.join("|", resourceId, src, cardType, action, String.valueOf(iat), String.valueOf(exp));
+        return String.join(
+                "|",
+                escapeCanonicalField(resourceId),
+                escapeCanonicalField(src),
+                escapeCanonicalField(cardType),
+                escapeCanonicalField(action),
+                String.valueOf(iat),
+                String.valueOf(exp)
+        );
+    }
+
+    static String escapeCanonicalField(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("%", "%25")
+                .replace("|", "%7C")
+                .replace("\r", "%0D")
+                .replace("\n", "%0A");
     }
 
     String computeHmacBase64Url(String data) {

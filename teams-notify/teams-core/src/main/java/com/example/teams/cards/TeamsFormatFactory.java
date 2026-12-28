@@ -332,7 +332,7 @@ public class TeamsFormatFactory {
                 escapeHtml(mentionName),
                 escapeHtml(spec.introText() != null ? spec.introText() : "새로운 이벤트가 도착했습니다."),
                 rowsHtml.toString(),
-                signedUrl,
+                escapeHtml(signedUrl),
                 escapeHtml(spec.linkLabel() != null ? spec.linkLabel() : "Teams 인증 서명 링크 열기")
         ).trim();
 
@@ -440,7 +440,7 @@ public class TeamsFormatFactory {
                     .append("</li>\n");
         }
         itemsHtml.append("  <li><b>조치 링크:</b> <a href=\"")
-                .append(signedUrl)
+                .append(escapeHtml(signedUrl))
                 .append("\">")
                 .append(escapeHtml(spec.linkLabel() != null ? spec.linkLabel() : "서명된 긴급 콘솔 바로 열기"))
                 .append("</a></li>");
@@ -660,7 +660,8 @@ public class TeamsFormatFactory {
         return raw.replace("&", "&amp;")
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
-                .replace("\"", "&quot;");
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     private static ObjectMapper createDefaultObjectMapper() {

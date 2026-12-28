@@ -88,9 +88,6 @@ public class TeamsFormatController {
                 req != null ? req.note() : null
         );
         String htmlBody = extractHtmlForWebhook(htmlFmt);
-        if (req != null && req.note() != null && !req.note().isBlank()) {
-            htmlBody = "<p>" + req.note().trim() + "</p>" + htmlBody;
-        }
         return teamsNotifier.sendMessage(
                 tx.getTxId(),
                 "[HTML 메시지] " + tx.getMerchantName() + " (" + tx.getTxId() + ")",
