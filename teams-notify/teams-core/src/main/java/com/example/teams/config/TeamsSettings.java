@@ -1,7 +1,9 @@
 package com.example.teams.config;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -62,10 +64,17 @@ public final class TeamsSettings {
 
     private TeamsSettings(Builder builder) {
         this.webhookUrl = builder.webhookUrl != null ? builder.webhookUrl.trim() : "";
+        if (!this.webhookUrl.isEmpty()) {
+            validateHttpUrl("webhookUrl", this.webhookUrl);
+        }
         this.messageWebhookUrl = builder.messageWebhookUrl != null ? builder.messageWebhookUrl.trim() : "";
+        if (!this.messageWebhookUrl.isEmpty()) {
+            validateHttpUrl("messageWebhookUrl", this.messageWebhookUrl);
+        }
         this.baseUrl = (builder.baseUrl != null && !builder.baseUrl.isBlank())
                 ? builder.baseUrl.trim()
                 : DEFAULT_BASE_URL;
+        validateHttpUrl("baseUrl", this.baseUrl);
         this.entryPathTemplate = (builder.entryPathTemplate != null && !builder.entryPathTemplate.isBlank())
                 ? builder.entryPathTemplate.trim()
                 : DEFAULT_ENTRY_PATH_TEMPLATE;
@@ -207,6 +216,60 @@ public final class TeamsSettings {
      */
     public ZoneId getDisplayZone() {
         return displayZone;
+    }
+
+    /**
+     * 시크릿 키와 전체 웹훅 URL 원문이 로그에 노출되지 않도록 마스킹된 요약 문자열을 반환합니다.
+     *
+     * @return 민감정보가 마스킹된 설정 요약 문자열
+     */
+    @Override
+    public String toString() {
+        return "TeamsSettings{"
+                + "webhookUrl=" + maskUrlForDisplay(webhookUrl)
+                + ", messageWebhookUrl=" + maskUrlForDisplay(messageWebhookUrl)
+                + ", baseUrl=" + baseUrl
+                + ", entryPathTemplate=" + entryPathTemplate
+                + ", linkSecret=[REDACTED]"
+                + ", linkTtlMinutes=" + linkTtlMinutes
+                + ", outgoingWebhookSecret=" + (outgoingWebhookSecret.isEmpty() ? "EMPTY" : "[REDACTED]")
+                + ", connectTimeoutSeconds=" + connectTimeoutSeconds
+                + ", requestTimeoutSeconds=" + requestTimeoutSeconds
+                + ", maxOutboxSize=" + maxOutboxSize
+                + ", displayZone=" + displayZone
+                + '}';
+    }
+
+    private static void validateHttpUrl(String fieldName, String rawUrl) {
+        final URI uri;
+        try {
+            uri = URI.create(rawUrl);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(fieldName + " must be a valid HTTP/HTTPS URI", e);
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null) {
+            throw new IllegalArgumentException(fieldName + " must use http or https scheme");
+        }
+        String lowerScheme = scheme.toLowerCase(Locale.ROOT);
+        if (!"http".equals(lowerScheme) && !"https".equals(lowerScheme)) {
+            throw new IllegalArgumentException(fieldName + " must use http or https scheme (found: " + lowerScheme + ")");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException(fieldName + " must contain a valid host");
+        }
+    }
+
+    private static String maskUrlForDisplay(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return "EMPTY";
+        }
+        try {
+            URI uri = URI.create(rawUrl);
+            return uri.getScheme() + "://" + uri.getHost() + "/...";
+        } catch (IllegalArgumentException e) {
+            return "[REDACTED_URL]";
+        }
     }
 
     /**

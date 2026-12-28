@@ -28,6 +28,11 @@ import java.time.ZoneId;
 public class TeamsProperties {
 
     /**
+     * MS Teams 알림 라이브러리 자동 구성 활성화 여부입니다 ({@code false} 시 빈 미등록).
+     */
+    private boolean enabled = true;
+
+    /**
      * 기본 전송 대상 MS Teams Workflows Incoming Webhook URL(Adaptive Card용)입니다 (미설정 시 Dry-Run 모드).
      */
     private String webhookUrl = "";
@@ -110,6 +115,24 @@ public class TeamsProperties {
                 .maxOutboxSize(maxOutboxSize)
                 .displayZone(resolvedZone)
                 .build();
+    }
+
+    /**
+     * 자동 구성 활성화 여부를 반환합니다.
+     *
+     * @return 활성화 시 {@code true}, 비활성화 시 {@code false}
+     */
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * 자동 구성 활성화 여부를 설정합니다.
+     *
+     * @param enabled {@code false}로 설정하면 {@link TeamsAutoConfiguration}이 빈을 등록하지 않습니다.
+     */
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     /**
@@ -308,5 +331,28 @@ public class TeamsProperties {
      */
     public void setDisplayZone(String displayZone) {
         this.displayZone = displayZone;
+    }
+
+    /**
+     * 시크릿 키와 전체 웹훅 URL 원문이 로그에 노출되지 않도록 마스킹된 요약 문자열을 반환합니다.
+     *
+     * @return 민감정보가 마스킹된 프로퍼티 요약 문자열
+     */
+    @Override
+    public String toString() {
+        return "TeamsProperties{"
+                + "enabled=" + enabled
+                + ", webhookUrl=" + (webhookUrl == null || webhookUrl.isBlank() ? "EMPTY" : "[REDACTED_URL]")
+                + ", messageWebhookUrl=" + (messageWebhookUrl == null || messageWebhookUrl.isBlank() ? "EMPTY" : "[REDACTED_URL]")
+                + ", baseUrl=" + baseUrl
+                + ", entryPathTemplate=" + entryPathTemplate
+                + ", linkSecret=" + (linkSecret == null || linkSecret.isBlank() ? "EMPTY" : "[REDACTED]")
+                + ", linkTtlMinutes=" + linkTtlMinutes
+                + ", outgoingWebhookSecret=" + (outgoingWebhookSecret == null || outgoingWebhookSecret.isBlank() ? "EMPTY" : "[REDACTED]")
+                + ", connectTimeoutSeconds=" + connectTimeoutSeconds
+                + ", requestTimeoutSeconds=" + requestTimeoutSeconds
+                + ", maxOutboxSize=" + maxOutboxSize
+                + ", displayZone=" + displayZone
+                + '}';
     }
 }

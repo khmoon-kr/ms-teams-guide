@@ -17,14 +17,15 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 /**
@@ -44,6 +45,12 @@ import java.util.regex.Pattern;
  * @see com.example.teams.TeamsNotifier#webhookClient()
  */
 public class TeamsWebhookClient {
+
+    /**
+     * MS Teams Incoming Webhook에서 권장하는 단일 요청 JSON 페이로드 최대 크기(UTF-8 바이트)입니다 ({@value}바이트).
+     * 초과 시에도 전송은 시도하지만 경고 로그({@code WARN})를 남깁니다.
+     */
+    public static final int MAX_RECOMMENDED_PAYLOAD_BYTES = 28_000;
 
     private static final Logger log = LoggerFactory.getLogger(TeamsWebhookClient.class);
     private static final Pattern URL_TOKEN_MASK = Pattern.compile("https?://\\S+");
@@ -99,13 +106,41 @@ public class TeamsWebhookClient {
                     ? Collections.unmodifiableMap(new LinkedHashMap<>(payload))
                     : Map.of();
         }
+
+        /**
+         * 실제 네트워크 전송 없이 로컬 Dry-Run 모드로 처리되었는지 여부를 반환합니다.
+         *
+         * @return Dry-Run 처리 시 {@code true}
+         */
+        public boolean isDryRun() {
+            return !liveDelivered && httpStatus == 200;
+        }
+
+        /**
+         * 실제 원격 전송(2xx)이 성공했거나 로컬 Dry-Run 모드로 정상 기록되었는지 여부를 반환합니다.
+         *
+         * @return 성공 또는 Dry-Run이면 {@code true}, 비정상 응답·예외 시 {@code false}
+         */
+        public boolean isSuccess() {
+            return liveDelivered || isDryRun();
+        }
+
+        /**
+         * 원격 HTTP 비정상 응답(4xx/5xx/429 등) 또는 네트워크·직렬화 오류가 발생했는지 여부를 반환합니다.
+         *
+         * @return 실패 시 {@code true}, 성공 또는 Dry-Run이면 {@code false}
+         */
+        public boolean isError() {
+            return !isSuccess();
+        }
     }
 
     private final TeamsSettings settings;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final Clock clock;
-    private final CopyOnWriteArrayList<TeamsDispatchRecord> outbox = new CopyOnWriteArrayList<>();
+    private final Object outboxLock = new Object();
+    private final Deque<TeamsDispatchRecord> outbox = new ArrayDeque<>();
 
     /**
      * 기본 Jackson 매퍼, 기본 타임아웃 {@link HttpClient}, 시스템 UTC 시계를 사용하여 클라이언트를 생성합니다.
@@ -256,7 +291,7 @@ public class TeamsWebhookClient {
             String signedActionUrl,
             Map<String, Object> payload
     ) {
-        String dispatchId = "DSP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String dispatchId = "DSP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         Instant now = Instant.now(clock);
         String prettyJson = toPrettyJson(payload);
 
@@ -265,25 +300,42 @@ public class TeamsWebhookClient {
         String deliveryNote;
 
         if (webhookUrl == null || webhookUrl.isBlank()) {
-            deliveryNote = "DRY-RUN (TEAMS_WEBHOOK_URL 미설정 — 로컬 Outbox에 저장됨)";
+            deliveryNote = "TEXT_HTML_MESSAGE".equals(eventType)
+                    ? "DRY-RUN (messageWebhookUrl 미설정 — 로컬 Outbox에 저장됨)"
+                    : "DRY-RUN (webhookUrl 미설정 — 로컬 Outbox에 저장됨)";
             log.info("[Teams Dry-Run] {} -> {}", dispatchId, summary);
         } else {
             try {
                 String jsonBody = objectMapper.writeValueAsString(payload);
+                byte[] bodyBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+                if (bodyBytes.length > MAX_RECOMMENDED_PAYLOAD_BYTES) {
+                    log.warn("[Teams Payload Size Warning] {} -> {} bytes (권장 상한 {} bytes 초과 가능성)",
+                            dispatchId, bodyBytes.length, MAX_RECOMMENDED_PAYLOAD_BYTES);
+                }
+
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(webhookUrl.trim()))
                         .timeout(Duration.ofSeconds(settings.getRequestTimeoutSeconds()))
                         .header("Content-Type", "application/json; charset=UTF-8")
-                        .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(bodyBytes))
                         .build();
 
                 HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 statusCode = response.statusCode();
                 liveDelivered = statusCode >= 200 && statusCode < 300;
-                deliveryNote = liveDelivered
-                        ? "Teams Workflows Webhook 전송 성공 (HTTP " + statusCode + ")"
-                        : "Teams Webhook 비정상 응답 (HTTP " + statusCode + ")";
-                log.info("[Teams Webhook Sent] {} -> HTTP {}", dispatchId, statusCode);
+                if (liveDelivered) {
+                    deliveryNote = "Teams Workflows Webhook 전송 성공 (HTTP " + statusCode + ")";
+                    log.info("[Teams Webhook Sent] {} -> HTTP {}", dispatchId, statusCode);
+                } else {
+                    String retryAfterHint = (statusCode == 429)
+                            ? response.headers().firstValue("Retry-After")
+                                    .filter(v -> !v.isBlank())
+                                    .map(v -> ", Retry-After: " + v.trim() + "s")
+                                    .orElse("")
+                            : "";
+                    deliveryNote = "Teams Webhook 비정상 응답 (HTTP " + statusCode + retryAfterHint + ")";
+                    log.warn("[Teams Webhook Non-2xx] {} -> HTTP {}{}", dispatchId, statusCode, retryAfterHint);
+                }
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 statusCode = 502;
@@ -315,9 +367,11 @@ public class TeamsWebhookClient {
 
         int maxOutbox = settings.getMaxOutboxSize();
         if (maxOutbox > 0) {
-            outbox.add(0, record);
-            while (outbox.size() > maxOutbox) {
-                outbox.remove(outbox.size() - 1);
+            synchronized (outboxLock) {
+                outbox.addFirst(record);
+                while (outbox.size() > maxOutbox) {
+                    outbox.removeLast();
+                }
             }
         }
         return record;
@@ -330,14 +384,18 @@ public class TeamsWebhookClient {
      * @return 최신순 {@link TeamsDispatchRecord} 불변 리스트
      */
     public List<TeamsDispatchRecord> getOutbox() {
-        return Collections.unmodifiableList(new ArrayList<>(outbox));
+        synchronized (outboxLock) {
+            return List.copyOf(outbox);
+        }
     }
 
     /**
      * 인메모리 Outbox에 보관된 모든 발송 이력을 비웁니다.
      */
     public void clearOutbox() {
-        outbox.clear();
+        synchronized (outboxLock) {
+            outbox.clear();
+        }
     }
 
     static String sanitizeErrorMessage(Throwable error) {
